@@ -1047,6 +1047,58 @@ install_sing_box_deb() {
     bash <(curl -fsSL https://sing-box.app/deb-install.sh)
 }
 
+install_sing_box_rpm() {
+    bash <(curl -fsSL https://sing-box.app/rpm-install.sh)
+}
+
+# 官方 rpm 脚本不支持覆盖安装 已装旧版时改用 rpm -U 直装官方升级包
+upgrade_sing_box_rpm() {
+    local arch version url rpm_file=/tmp/sing-box-upgrade.rpm
+
+    case "$(uname -m)" in
+        x86_64) arch=amd64 ;;
+        x86 | i686 | i386) arch=386 ;;
+        aarch64 | arm64) arch=arm64 ;;
+        armv7l) arch=armv7 ;;
+        s390x) arch=s390x ;;
+        *) echo -e "${RED}不支持的架构 $(uname -m)，无法升级 sing-box${RESET}" >&2; return 1 ;;
+    esac
+
+    version=$(curl -fsSL https://api.github.com/repos/SagerNet/sing-box/releases/latest | grep tag_name | cut -d '"' -f4 | sed 's/^v//')
+    if [ -z "${version}" ]; then
+        echo -e "${RED}无法获取 sing-box 最新版本号${RESET}" >&2
+        return 1
+    fi
+
+    url="https://github.com/SagerNet/sing-box/releases/download/v${version}/sing-box_${version}_linux_${arch}.rpm"
+    if ! curl -fsSL -o "${rpm_file}" "${url}"; then
+        echo -e "${RED}sing-box 升级包下载失败${RESET}" >&2
+        return 1
+    fi
+
+    if ! rpm -Uvh "${rpm_file}"; then
+        rm -f "${rpm_file}"
+        return 1
+    fi
+    rm -f "${rpm_file}"
+}
+
+install_sing_box_for_distro() {
+    if command -v yum >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then
+        install_sing_box_rpm
+    else
+        install_sing_box_deb
+    fi
+}
+
+upgrade_sing_box_core() {
+    if command -v yum >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then
+        upgrade_sing_box_rpm
+    else
+        install_sing_box_deb
+    fi
+}
+
 install_sing_box_binary() {
     local repo
 
@@ -1072,7 +1124,7 @@ install_sing_box_binary() {
             exit 1
         fi
     else
-        install_sing_box_deb || {
+        install_sing_box_for_distro || {
             echo -e "${RED}sing-box 安装失败！请检查网络连接或安装脚本来源。${RESET}" >&2
             exit 1
         }
@@ -2259,7 +2311,7 @@ ensure_snell_capable_core() {
                 return 1
             }
         else
-            install_sing_box_deb || {
+            upgrade_sing_box_core || {
                 echo -e "${RED}sing-box 升级失败，已中止 Snell 安装${RESET}" >&2
                 return 1
             }
@@ -3059,7 +3111,11 @@ perform_uninstall_sing_box() {
     else
         systemctl stop "${SERVICE_NAME}" || echo -e "${RED}停止 sing-box 服务失败。${RESET}" >&2
         systemctl disable "${SERVICE_NAME}" || echo -e "${RED}禁用 sing-box 服务失败。${RESET}" >&2
-        dpkg --purge sing-box || echo -e "${YELLOW}可能未通过 apt 安装，跳过 dpkg 卸载。${RESET}" >&2
+        if command -v yum >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then
+            dnf remove -y sing-box 2>/dev/null || yum remove -y sing-box 2>/dev/null || rpm -e sing-box || echo -e "${YELLOW}无法通过包管理器卸载 sing-box，可能未通过 rpm 安装。${RESET}" >&2
+        else
+            dpkg --purge sing-box || echo -e "${YELLOW}可能未通过 apt 安装，跳过 dpkg 卸载。${RESET}" >&2
+        fi
         systemctl daemon-reload
     fi
 
