@@ -1072,6 +1072,7 @@ upgrade_sing_box_rpm() {
 
     url="https://github.com/SagerNet/sing-box/releases/download/v${version}/sing-box_${version}_linux_${arch}.rpm"
     if ! curl -fsSL -o "${rpm_file}" "${url}"; then
+        rm -f "${rpm_file}"
         echo -e "${RED}sing-box 升级包下载失败${RESET}" >&2
         return 1
     fi
